@@ -206,7 +206,7 @@
         // Extensions, which iPhones only have from iOS 17.1. Older ones get HLS.
         const raw = mpegts.getFeatureList().mseLivePlayback;
         const STALL = 15000; // ms without the picture moving
-        let channels = [], current = 0, player = null, retry, typed = "", typedTimer, osdTimer;
+        let channels = [], current = 0, player = null, retry, typed = "", typedTimer, osdTimer, osdFor = 0;
         let lastTime = -1, lastMoved = 0;
 
         function remember(n) { try { localStorage.setItem("fs42-channel", n); } catch (e) {} }
@@ -219,11 +219,28 @@
         if (!history.state?.back) history.pushState({ back: 1 }, "");
 
         function showOsd(text, sub) {
+            osdFor++; // (a show's title still on its way is for an overlay no longer up)
             osd.innerHTML = text + (sub ? `<small>${sub}</small>` : "");
             osd.classList.remove("hidden");
             controls.classList.remove("hidden");
             clearTimeout(osdTimer);
             osdTimer = setTimeout(hideOsd, inControls() ? CONTROLS_SECONDS * 1000 : 3000);
+        }
+        // a channel's number and name, then, once known, the show on it now (Noel's idea): what's on as you
+        // flip through, without opening the menu. A web page channel has no show, so just its name.
+        async function showChannelOsd(ch) {
+            showOsd(ch.channel, ch.display);
+            const asked = ++osdFor;
+            if (ch.type === "web") return;
+            try {
+                const r = await fetch(`/live/ondemand/now/${ch.channel}`);
+                if (!r.ok) return;
+                const now = await r.json();
+                if (asked !== osdFor || !now.title || osd.classList.contains("hidden")) return;
+                const line = document.createElement("small");
+                line.textContent = now.title;
+                osd.append(line);
+            } catch (e) {}
         }
         // the remote can step through the buttons on the right: they stay up while one is picked, then let go
         const CONTROLS_SECONDS = 8;
@@ -369,7 +386,7 @@
             if (document.body.classList.contains("idle")) { hideSoon(); hiddenTuneAt = Date.now(); }
             current = (index + channels.length) % channels.length;
             const ch = channels[current];
-            showOsd(ch.channel, ch.display);
+            showChannelOsd(ch);
             remember(ch.channel);
             lastMoved = Date.now();
             snow.classList.remove("hidden");
@@ -855,7 +872,7 @@
         document.getElementById("down").onclick = e => { e.stopPropagation(); tune(current - 1); };
         video.addEventListener("click", () => {
             if (od) showOdOsd();
-            else if (channels.length) showOsd(channels[current].channel, channels[current].display);
+            else if (channels.length) showChannelOsd(channels[current]);
         });
 
         // the menu: Info on a TV remote (i or m on a keyboard), or the ☰ button. Arrows move, OK picks,
