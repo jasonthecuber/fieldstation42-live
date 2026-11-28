@@ -146,26 +146,54 @@ def show_title(station, title, path=None):
 
 
 def show_folder(station, path):
-    """The folder of path's show under its channel's, or None when it's loose in the channel's."""
+    """The folder of path's show under its channel's, or None when it's loose in the channel's. A folder
+    that only groups things ("TV Movies", "Christmas Episodes") isn't a show: what's in it is titled by
+    its own folder or file name instead ("Home Alone (1990)", "WKRP S2E11")."""
     content = station.get("content_dir")
-    parts = os.path.normpath(path).split(os.sep)[:-1]
+    parts = os.path.normpath(path).split(os.sep)
+    parts[-1] = os.path.splitext(parts[-1])[0]
     if content:
         within = os.path.normpath(content).split(os.sep)
         if parts[:len(within)] == within:
             parts = parts[len(within):]
-    for part in parts:
+    grouped = False
+    for i, part in enumerate(parts[:-1]):
         if part.lower() == part or SEASON.match(part):  # the channel's folders, or a season with no show
             continue
+        if grouping(part, parts[i + 1], i + 2 == len(parts)):
+            grouped = True
+            continue
         return part
-    return None
+    return parts[-1] if grouped else None
+
+
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+OWN_YEAR = re.compile(r"\((?:19|20)\d\d\)")
+
+
+def grouping(folder, inside, is_file):
+    """Whether folder only groups things, by what's in it: a movie with its own year ("TV Movies/
+    Fresno (1986)") in a folder with none, or an episode of a show the folder isn't ("Christmas
+    Episodes/WKRP S2E11"). A show's own folder ("Cheers/Season 1", "Magnum PI (1980)/Magnum PI S03E22")
+    isn't one."""
+    if YEAR.search(folder) or EPISODE.search(folder):
+        return False
+    if OWN_YEAR.search(inside):
+        return True
+    ep = EPISODE.search(inside) if is_file else None
+    if not ep:
+        return False
+    show, own = (re.sub(r"[^a-z0-9]+", "", tidy(x).lower()) for x in (inside[:ep.start()], folder))
+    return bool(show) and show not in own and own not in show  # (an episode with no show's name: the folder's)
 
 
 def tidy(title):
     """A show's title less a file name's leftovers: release tags, and the year and all after it
-    ("Night Court (1984) Season 1-9", "Cheers 1982 COMPLETE SERIES", "Knight Rider S01E01"). A folder
+    ("Night Court (1984) Season 1-9", "Cheers 1982 COMPLETE SERIES", "Knight Rider S01E01",
+    "Magnum PI S01-S08"). A folder
     can't hold a colon, so "Star Trek - Voyager" is Star Trek: Voyager."""
     tidied = spaced(RELEASE_TAGS.sub("", title).strip())
-    tidied = re.split(r"(?<=\S)[\s:,(\[-]+(?:(?:19|20)\d\d\b|\(?complete\b|seasons? \d|S\d+ ?E\d|\d{1,2}x\d\d\b)",
+    tidied = re.split(r"(?<=\S)[\s:,(\[-]+(?:(?:19|20)\d\d\b|\(?complete\b|seasons? \d|S\d+ ?E\d|S\d+ ?-|\d{1,2}x\d\d\b)",
                       tidied, maxsplit=1, flags=re.IGNORECASE)[0].strip(" -:,([")
     return re.sub(r"\s+-\s+", ": ", tidied, count=1) or title
 

@@ -54,7 +54,7 @@ def now_showing(station):
     name = os.path.splitext(os.path.basename(entry.path))[0]
     title = guide.show_title(station, pp.block_title, entry.path) or name
     ep = guide.episode(name)
-    episode = f"S{ep[0]:02}E{ep[1]:02} {ep[2]}".strip() if ep else name if name != title else ""
+    episode = f"S{ep[0]:02}E{ep[1]:02} {ep[2]}".strip() if ep else name if guide.subtitle(title, name) else ""  # ("Fresno (1986)" under Fresno: nothing)
     return {"channel": station["channel_number"], "file": entry.path, "name": name, "title": title, "episode": episode}
 
 
