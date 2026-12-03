@@ -74,6 +74,18 @@ class LiquidSchedule:
                     target = bumped
         return target
 
+    @staticmethod
+    def _to_step(start, target, increment):
+        """fs42_live: a slot that would end off the channel's steps (planned again from the end of an
+        odd-length show, or after the steps were made longer) runs to the next step, so the shows after
+        it start on the hour and half hour again (Features #133). The slot's length, in seconds."""
+        if not increment:
+            return target
+        step = increment * 60
+        end = start + datetime.timedelta(seconds=target)
+        over = round((end - end.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()) % step
+        return target + step - over if over else target
+
     def _load_blocks(self):
         self._blocks = LiquidAPI.get_blocks(self.conf)
 
@@ -175,6 +187,7 @@ class LiquidSchedule:
                 self._bump_between(break_info, increment, current_mark, "start_bump")
 
             target_duration = self._calc_target_duration(candidate.duration, increment, break_info, break_strategy)
+            target_duration = self._to_step(current_mark, target_duration, increment)
             next_mark = current_mark + datetime.timedelta(seconds=target_duration)
             new_block = LiquidBlock(candidate, current_mark, next_mark, candidate.title, break_strategy, break_info)
             # add sequence information
