@@ -593,7 +593,7 @@ class ShowCatalog:
         return rest or matches
 
     def find_candidate(self, tag, seconds, when, exclusion_index=None, proposed_start=None, meta_hints=None, avoid_recent=False,
-                       shares=False):
+                       shares=False, watched=False):
         """Find the best candidate for a given tag and duration.
 
         exclusion_index: optional dict of {realpath: [(start, end), ...]} built from
@@ -642,7 +642,13 @@ class ShowCatalog:
                 recent = self.__dict__.setdefault("_recent_clips", {}).setdefault(tag, [])
                 window = recent[-min(self.RECENT_CLIPS, len(candidates) // 2):] if len(candidates) > 1 else []
                 matches = [m for m in matches if m.path not in window] or matches
+            # fs42_live: an episode for a show slot skips the ones seen lately at the hours someone's watching (#134)
+            memory = self.__dict__.get("watch_memory") if watched else None
+            if memory is not None:
+                matches = memory.prefer(matches, when)
             result = self._lowest_count(matches)
+            if memory is not None:
+                memory.planned(getattr(result, "realpath", None), when, when + datetime.timedelta(seconds=result.duration))
             if avoid_recent:
                 recent.append(result.path)
                 del recent[:-self.RECENT_CLIPS]

@@ -22,6 +22,7 @@ from fs42.station_manager import StationManager
 from fs42.liquid_io import LiquidIO
 from fs42.autobump_agent import AutoBumpAgent
 from fs42.hint_agent import HintAgent
+from fs42.watch_memory import WatchMemory
 
 HALF_HOUR_SHOW = 31 * 60  # fs42_live: on_the_hour's half-hour shows run this long at most
 SHOW_EXTRA = 15 * 60  # fs42_live: a video shorter than this is an extra (a featurette), not an episode
@@ -85,6 +86,15 @@ class LiquidSchedule:
         end = start + datetime.timedelta(seconds=target)
         over = round((end - end.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()) % step
         return target + step - over if over else target
+
+    def _watch_memory(self, start_time):
+        """fs42_live: the watch log's memory for this channel, with what's planned already (Features #134)."""
+        try:
+            db_path = StationManager().server_conf["db_path"]
+        except (KeyError, AttributeError, TypeError):
+            return None
+        return WatchMemory.load(db_path, self.conf["network_name"], datetime.datetime.now(),
+                                getattr(self, "_blocks", None) or [])
 
     def _load_blocks(self):
         self._blocks = LiquidAPI.get_blocks(self.conf)
@@ -150,14 +160,14 @@ class LiquidSchedule:
             try:
                 candidate = self.catalog.find_candidate(
                     tag_str, timings.HOUR * 23, current_mark,
-                    exclusion_index=exclusion_index, proposed_start=current_mark, avoid_recent=True  # fs42_live
+                    exclusion_index=exclusion_index, proposed_start=current_mark, avoid_recent=True, watched=True  # fs42_live
                 )
             except MatchingContentNotFound:
                 if exclusion_index:
                     # Exclusion may have blocked everything - retry without it.
                     # If this also fails it is a genuine content shortage.
                     try:
-                        candidate = self.catalog.find_candidate(tag_str, timings.HOUR * 23, current_mark, avoid_recent=True)  # fs42_live
+                        candidate = self.catalog.find_candidate(tag_str, timings.HOUR * 23, current_mark, avoid_recent=True, watched=True)  # fs42_live
                         self._l.warning(
                             f"[{self.conf['network_name']}] Sibling exclusion blocked all candidates "
                             f"for tag={tag_str} at {current_mark} - "
@@ -332,7 +342,7 @@ class LiquidSchedule:
 
     def _find_in_show(self, tag_str, show, seconds, when):
         try:
-            return self.catalog.find_candidate(f"{tag_str}\0{show}", seconds, when, avoid_recent=True)
+            return self.catalog.find_candidate(f"{tag_str}\0{show}", seconds, when, avoid_recent=True, watched=True)
         except MatchingContentNotFound:
             return None
 
@@ -540,6 +550,8 @@ class LiquidSchedule:
 
         # build exclusion index from sibling channels that share the same content_dir
         exclusion_index = self._build_exclusion_index(start_time, end_target)
+        # fs42_live: what's been watched, and when this channel usually is (Features #134)
+        self.catalog.watch_memory = self._watch_memory(start_time)
 
         self._l.info(f"Starting to build blocks for {self.conf['network_name']}")
         slot_number = None
