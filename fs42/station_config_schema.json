@@ -48,6 +48,11 @@
           "type": "boolean",
           "description": "fs42_live: on the half hour, a random slot plays one of its half-hour shows, so hour-long shows start on the hour"
         },
+        "remove_watched": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "fs42_live: tags whose episodes are removed as they're watched; with none left, their hours are filled in from the nearest hour's shows"
+        },
         "break_duration": {
           "type": "integer",
           "description": "Duration of commercial breaks in seconds"

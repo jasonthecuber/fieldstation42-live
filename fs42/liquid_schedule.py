@@ -423,6 +423,36 @@ class LiquidSchedule:
         i = random.choice(others)
         return tags[i], i
 
+    def _filled_in(self, slot_config, tag_str, tag_index, when):
+        """fs42_live: an hour whose show is removed as it's watched (remove_watched, Features #150) and has
+        no episodes left: what the nearest hour that day plays, any of its shows at random, so it isn't off
+        the air. Hours that play in order (sequences) are borrowed from only when no other has anything. The
+        slot itself isn't changed: the show has its hours back once it has episodes again. Returns the slot,
+        tag and tag index, as they were when there's nothing to fill in or nothing to fill it with."""
+        same = slot_config, tag_str, tag_index
+        if tag_str not in (self.conf.get("remove_watched") or []) or self._has_any(tag_str):
+            return same
+        tags = slot_config.get("tags")
+        if slot_config.get("random_tags") and isinstance(tags, list) and any(self._has_any(t) for t in tags):
+            return same  # (_gone_pick picks another of its own)
+        found = []
+        for hour in range(24):
+            slot, _ = SlotReader.get_slot(self.conf, when.replace(hour=hour, minute=0, second=0, microsecond=0))
+            if not slot or not slot.get("tags") or slot.get("event"):
+                continue
+            theirs = slot["tags"] if isinstance(slot["tags"], list) else [slot["tags"]]
+            usable = [t for t in theirs if self._has_any(t) and not self._hinted_out(t, when)]
+            if usable:
+                found.append(("sequence" in slot, abs(hour - when.hour), hour, slot, usable))
+        if not found:
+            return same
+        _, _, hour, slot, usable = min(found, key=lambda f: f[:3])
+        filled = {k: v for k, v in slot.items() if not k.startswith("sequence") and k != "marathon"}
+        filled.update(tags=usable, random_tags=True)
+        tag_index = random.randrange(len(usable))
+        self._l.info(f"[{self.conf['network_name']}] No {tag_str} left at {when} - filled in from {hour}:00")
+        return filled, usable[tag_index], tag_index
+
     def _half_hour(self, tag):
         """fs42_live: the tag's episodes run half an hour or less (most of them; short extras, like
         Caprica's music videos, don't count)."""
@@ -571,6 +601,10 @@ class LiquidSchedule:
                 slot_number = this_slot_number
 
             tag_str,tag_index = SlotReader.get_tag_from_slot(slot_config, current_mark)
+
+            # fs42_live: a show removed as it's watched, all watched (remove_watched, Features #150)
+            if tag_str is not None:
+                slot_config, tag_str, tag_index = self._filled_in(slot_config, tag_str, tag_index, current_mark)
 
             # fs42_live: hour shows on the hour (on_the_hour, Features #98) - on the half hour, a random
             # slot plays one of its half-hour shows, so the next hour show starts on the hour again: a
