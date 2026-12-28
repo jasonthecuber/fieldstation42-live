@@ -751,7 +751,8 @@ class ShowCatalog:
 
     # makes blocks of reels in bump-commercial-commercial-bump format
     def make_reel_block(self, when, bumpers=True, target_duration=120, commercial_dir=None, bump_dir=None,
-                        lookahead=None):
+                        lookahead=None, fit=False):
+        # fs42_live: fit: a commercial-free channel's clips each have to fit in what's left (see make_reel_fill)
         reels = []
         remaining = target_duration
         start_candidate = None
@@ -765,7 +766,17 @@ class ShowCatalog:
 
         # INSERT AUTO BUMPER LOGIC HERE
         if bumpers:
-            if "autobump" not in self.config:
+            if fit and "autobump" not in self.config:
+                # fs42_live: the end one first (a channel's ident), then a start one that fits with it
+                end_candidate = self._bump_or_none(target_duration, when, ShowCatalog.postbump, bump_dir, lookahead)
+                left = target_duration
+                if end_candidate:
+                    end_candidate.count += 1  # so they take turns, and the start one isn't the same clip
+                    left -= end_candidate.duration
+                start_candidate = self._bump_or_none(left, when, ShowCatalog.prebump, bump_dir, lookahead)
+                if start_candidate:
+                    start_candidate.count += 1
+            elif "autobump" not in self.config:
                 start_candidate = self._bump_or_none(target_duration, when, ShowCatalog.prebump, bump_dir, lookahead)
                 end_candidate = self._bump_or_none(target_duration, when, ShowCatalog.postbump, bump_dir, lookahead)
             else:
@@ -793,9 +804,13 @@ class ShowCatalog:
             if not self.config["commercial_free"]:
                 candidate = self.find_commercial(target_duration, when, commercial_dir)
             else:
-                candidate = self._bump_or_none(target_duration, when, None, bump_dir, lookahead)
+                # (+ 0.01: one just as long as what's left fits)
+                candidate = self._bump_or_none(remaining + 0.01 if fit else target_duration, when, None, bump_dir,
+                                               lookahead)
                 if candidate is None:
                     break
+                if fit:
+                    candidate.count += 1  # so they take turns
             remaining -= candidate.duration
             reels.append(candidate)
 
@@ -817,9 +832,11 @@ class ShowCatalog:
         if strategy == "end":
             target_break_duration = length
             try:
+                # fs42_live: this one block is all the time there is before the next show, so a clip that
+                # ran over it would be cut off when that show starts (Features #155)
                 block = self.make_reel_block(
                     when, use_bumpers, target_break_duration, commercial_dir=commercial_dir, bump_dir=bump_dir,
-                    lookahead=lookahead
+                    lookahead=lookahead, fit=self.config["commercial_free"]
                 )
                 remaining -= block.duration
                 blocks.append(block)
@@ -872,6 +889,7 @@ class ShowCatalog:
                         candidate = self.find_commercial(seconds=remaining, when=when, commercial_dir=commercial_dir)
                     else:
                         candidate = self.find_bump(remaining, when, "fill", bump_tag=bump_dir)
+                        candidate.count += 1  # fs42_live: so they take turns
                 except (MatchingContentNotFound, NoFillerContentFound):
                     if remaining > self.min_gap:
                         self._l.debug(
