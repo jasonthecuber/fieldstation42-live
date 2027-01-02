@@ -340,15 +340,18 @@
             if (behind !== null && behind > 0.5) { // two seconds running, so a clip's hand-off doesn't count
                 worst = Math.max(worst, behind);
                 if (!behindSince) behindSince = Date.now();
-                else if (!spell) { spell = true; pictureNote(`picture ${behind.toFixed(1)} s behind the sound; ${pictureState()}`); }
-                // a picture stuck while the sound goes on and the stream keeps coming (a phone's decoder can
-                // stall at a clip's hand-off and stay stuck 10 s or more): seeking to where it is starts the
-                // decoding again from the last keyframe (one a second), so it's back in a moment. Once a spell.
-                else if (!nudged && Date.now() - behindSince >= 3000 && behind > 2 && bufferAhead() >= 1
-                         && q && quality && q.totalVideoFrames - quality.totalVideoFrames < 5) {
-                    nudged = true;
-                    video.currentTime = video.currentTime;
-                    pictureNote(`picture stuck; started its decoding again; ${pictureState()}`);
+                else {
+                    if (!spell) { spell = true; pictureNote(`picture ${behind.toFixed(1)} s behind the sound; ${pictureState()}`); }
+                    // a picture stuck while the sound goes on and the stream keeps coming (a phone's decoder can
+                    // stall at a clip's hand-off and stay stuck 10 s or more): seeking to where it is starts the
+                    // decoding again from the last keyframe (one a second), so it's back in a moment. Once a
+                    // spell, and as soon as it's sure (#159): a picture this stuck hardly ever frees itself.
+                    if (!nudged && behind > 1.5 && bufferAhead() >= 1
+                        && q && quality && q.totalVideoFrames - quality.totalVideoFrames < 5) {
+                        nudged = true;
+                        video.currentTime = video.currentTime;
+                        pictureNote(`picture stuck; started its decoding again; ${pictureState()}`);
+                    }
                 }
             } else if (behindSince) {
                 if (spell) pictureNote(`picture caught up after ${Math.round((Date.now() - behindSince) / 1000)} s `

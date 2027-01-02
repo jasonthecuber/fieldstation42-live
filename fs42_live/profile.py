@@ -4,6 +4,14 @@ from dataclasses import dataclass
 _l = logging.getLogger("FS42LIVE")
 
 
+# The header (SPS) each clip's video starts with says its pixel shape and kind of color, which ffmpeg
+# copies from the file. A player sets its decoder up again when that changes, and a TV stick's or phone's
+# can stall doing it: the picture stays on the clip before while the sound goes on. So every clip says the
+# same, whatever its file said (video_filter makes it true).
+SAME_HEADER = ("h264_metadata=sample_aspect_ratio=1/1:video_full_range_flag=0:colour_primaries=1:"
+               "transfer_characteristics=1:matrix_coefficients=1:chroma_sample_loc_type=0")
+
+
 @dataclass(frozen=True)
 class OutputProfile:
     """The normalized format every source encodes to, so a channel is one continuous stream."""
@@ -29,12 +37,15 @@ class OutputProfile:
         # fps starts at 0, so a clip whose picture starts after its sound (often right where a show's
         # own commercial was cut out, which is where its breaks go) gets its first picture held from
         # the start, instead of a gap a player can freeze across.
+        # Every picture is turned into the same kind of color (bt709) and square pixels again after the
+        # fitting, whose rounding leaves them a hair off: encode_args says so in every clip's header.
         w, h = self.width, self.height
         aspect = _aspect(crop_to)
         return (
             logos + bars + "scale=trunc(iw*sar/2)*2:ih,setsar=1,"
             + (f"{pan}crop@pan=w='min(iw,trunc(ih*{aspect:.4f}/2)*2)':h=ih," if aspect else "") +
-            f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv,"
+            "format=yuv420p,setsar=1,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
             + (f"{overlay}," if overlay else "") +
             f"fps={self.fps}:start_time=0," + ("format=nv12,hwupload" if hw else "format=yuv420p")
@@ -52,7 +63,7 @@ class OutputProfile:
         return [
             *video, "-profile:v", "main",
             "-b:v", self.video_bitrate, "-maxrate", self.video_maxrate,
-            "-bufsize", self.video_maxrate, "-g", str(gop),
+            "-bufsize", self.video_maxrate, "-g", str(gop), "-bsf:v", SAME_HEADER,
             "-c:a", "aac", "-b:a", self.audio_bitrate,
             "-ar", str(self.audio_rate), "-ac", "2",
         ]
